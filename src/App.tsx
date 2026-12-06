@@ -145,8 +145,8 @@ export const App: React.FC = () => {
         const anonParam = params.get('anon');
         const isUserPath = window.location.pathname.startsWith('/u/');
 
-        // If Anonymoux domain or anonymous message link
-        if (isAnonymouxDomain || anonParam || isUserPath) {
+        // 1. Explicit Anonymous Message Link (?anon=handle or /u/handle)
+        if (anonParam || isUserPath) {
           let handle = anonParam || '';
           if (!handle && isUserPath) {
             handle = window.location.pathname.replace(/^\/u\//, '').replace(/\/$/, '');
@@ -156,51 +156,71 @@ export const App: React.FC = () => {
           return;
         }
 
-        // If URL requests dashboard directly
+        // 2. Explicit Dashboard Route (?dashboard=true or /dashboard)
         if (dashboardParam === 'true' || window.location.pathname === '/dashboard') {
           setViewMode('dashboard');
+          return;
         }
 
-        // If 6-character proposal code provided (e.g. ?p=K9X2M4)
+        // 3. Explicit 6-character Proposal Code (?p=K9X2M4) - takes priority even on anonymoux domain
         if (codeParam) {
+          setViewMode('story');
           setProposalId(codeParam);
           const proposal = await getProposalBySlug(codeParam);
           if (proposal) {
+            const loadedConfig = (proposal.config_json || {}) as Partial<ProposalConfig>;
             setConfig((prev) => ({
               ...prev,
-              ...(proposal.config_json || {}),
+              ...loadedConfig,
               partnerName: proposal.partner_name || prev.partnerName,
               senderName: proposal.sender_name || prev.senderName,
               proposalQuestion: proposal.question || prev.proposalQuestion
             }));
+            if (loadedConfig.theme && ['rose', 'champagne', 'lavender'].includes(loadedConfig.theme)) {
+              setCurrentTheme(loadedConfig.theme);
+            }
           }
           trackEvent('page_view', 0, { code: codeParam }, codeParam);
           return;
         }
 
-        if (toParam || fromParam || qParam || sinceParam || themeParam) {
-          setConfig((prev) => ({
-            ...prev,
-            partnerName: toParam || prev.partnerName,
-            senderName: fromParam || prev.senderName,
-            proposalQuestion: qParam || prev.proposalQuestion,
-            startDate: sinceParam || prev.startDate,
-            theme: themeParam || prev.theme
-          }));
-        }
-
-        if (themeParam && ['rose', 'champagne', 'lavender'].includes(themeParam)) {
-          setCurrentTheme(themeParam);
-        }
-
-        if (stepParam) {
-          const stepNum = parseInt(stepParam, 10);
-          if (!isNaN(stepNum) && stepNum >= 0 && stepNum < TOTAL_CHAPTERS) {
-            setCurrentChapter(stepNum);
+        // 4. Explicit Custom Story Parameters (?to=...&from=...&q=...)
+        if (toParam || fromParam || qParam || sinceParam || themeParam || stepParam) {
+          setViewMode('story');
+          if (toParam || fromParam || qParam || sinceParam || themeParam) {
+            setConfig((prev) => ({
+              ...prev,
+              partnerName: toParam || prev.partnerName,
+              senderName: fromParam || prev.senderName,
+              proposalQuestion: qParam || prev.proposalQuestion,
+              startDate: sinceParam || prev.startDate,
+              theme: themeParam || prev.theme
+            }));
           }
+
+          if (themeParam && ['rose', 'champagne', 'lavender'].includes(themeParam)) {
+            setCurrentTheme(themeParam);
+          }
+
+          if (stepParam) {
+            const stepNum = parseInt(stepParam, 10);
+            if (!isNaN(stepNum) && stepNum >= 0 && stepNum < TOTAL_CHAPTERS) {
+              setCurrentChapter(stepNum);
+            }
+          }
+
+          trackEvent('page_view', 0, { to: toParam || config.partnerName }, 'default');
+          return;
         }
 
-        trackEvent('page_view', 0, { to: toParam || config.partnerName }, 'default');
+        // 5. Root of Anonymoux domain with no proposal/dashboard params
+        if (isAnonymouxDomain) {
+          setAnonymousHandle('beloved');
+          setViewMode('anonymous');
+          return;
+        }
+
+        trackEvent('page_view', 0, { to: config.partnerName }, 'default');
       } catch (e) {
         console.debug('URL params parsing error', e);
       }
